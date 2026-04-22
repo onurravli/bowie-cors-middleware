@@ -1,0 +1,82 @@
+const DEFAULT_ORIGINS = "*"
+const DEFAULT_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+const DEFAULT_HEADERS = "Content-Type, Authorization, X-Requested-With"
+const DEFAULT_MAX_AGE = "86400"
+
+fn merge_options(opts) {
+  let o = {
+    "origins": DEFAULT_ORIGINS,
+    "methods": DEFAULT_METHODS,
+    "headers": DEFAULT_HEADERS,
+    "max_age": DEFAULT_MAX_AGE,
+    "credentials": false
+  }
+  if opts {
+    if opts["origins"] { o["origins"] = opts["origins"] }
+    if opts["methods"] { o["methods"] = opts["methods"] }
+    if opts["headers"] { o["headers"] = opts["headers"] }
+    if opts["max_age"] { o["max_age"] = opts["max_age"] }
+    if opts["credentials"] { o["credentials"] = opts["credentials"] }
+  }
+  return o
+}
+
+fn build_cors_headers(o) {
+  let h = {
+    "Access-Control-Allow-Origin": o["origins"],
+    "Access-Control-Allow-Methods": o["methods"],
+    "Access-Control-Allow-Headers": o["headers"],
+    "Access-Control-Max-Age": o["max_age"]
+  }
+  if o["credentials"] {
+    h["Access-Control-Allow-Credentials"] = "true"
+  }
+  return h
+}
+
+fn inject_cors(res, cors_hdrs) {
+  if type(res) == "string" {
+    return {"status": 200, "body": res, "headers": cors_hdrs}
+  }
+  if type(res) == "hash" {
+    if !res["headers"] {
+      res["headers"] = {}
+    }
+    for key in keys(cors_hdrs) {
+      res["headers"][key] = cors_hdrs[key]
+    }
+    return res
+  }
+  return res
+}
+
+# Returns a middleware wrapper: fn(req, handler) -> response
+# Adds CORS headers to all responses and handles OPTIONS preflight.
+#
+# Usage:
+#   let middleware = cors({"origins": "https://example.com"})
+#   route(app, "GET", "/api", fn(req) {
+#     return middleware(req, fn(req) { return {"status": 200, "body": "ok"} })
+#   })
+export fn cors(opts) {
+  let o = merge_options(opts)
+  return fn(req, handler) {
+    let hdrs = build_cors_headers(o)
+    if req["method"] == "OPTIONS" {
+      return {"status": 204, "body": "", "headers": hdrs}
+    }
+    let res = handler(req)
+    return inject_cors(res, hdrs)
+  }
+}
+
+# Returns a standalone route handler for OPTIONS preflight routes.
+#
+# Usage:
+#   route(app, "OPTIONS", "*", preflight_handler(null))
+export fn preflight_handler(opts) {
+  let o = merge_options(opts)
+  return fn(req) {
+    return {"status": 204, "body": "", "headers": build_cors_headers(o)}
+  }
+}
